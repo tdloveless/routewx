@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RouteWx</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/; style-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/; img-src 'self' data: https://tile.openstreetmap.org; manifest-src 'self'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com https://router.project-osrm.org https://api.weather.gov https://api.tomtom.com; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="RouteWx">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<script src="planner.js"></script><script src="sources.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#666;--line:#dcdcdc;--act:#1c5fb0;
+--l0:#0aac23;--l1:#fbb315;--l2:#f18a59;--l3:#dc3c3d;--ln:#8a8a8a}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--ink:#efefef;--dim:#9c9c9c;--line:#383838;--act:#6cb0ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{display:grid;gap:12px;padding:12px;max-width:1300px;margin:auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+h1{font-size:20px;margin:0 0 10px}h2{font-size:16px;margin:0 0 8px}
+label{display:block;font-size:13px;color:var(--dim);min-width:0}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:9px;width:100%;min-width:0;min-height:44px}
+button{cursor:pointer}.go{background:#1c5fb0;color:#fff;border:0;font-weight:600}button:disabled{opacity:.6}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.place{margin-bottom:8px}.place select{margin-top:4px;font-size:13px}
+.stop{display:grid;grid-template-columns:1fr 76px 44px;gap:6px;align-items:end}
+#map{height:46vh;min-height:300px;border-radius:10px;border:1px solid var(--line);z-index:0}
+.note{font-size:13px;color:var(--dim);margin:6px 0 0}.err{color:var(--l3);font-weight:600;margin:8px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.chips button{width:auto;text-align:left;font-size:14px}
+[aria-pressed=true]{outline:2px solid var(--act)}
+.tag{display:inline-block;white-space:nowrap;font-size:13px}.tag i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#chart svg{display:block;width:100%;height:150px}#chart rect.hit{cursor:pointer}#chart text{fill:var(--dim);font-size:11px}
+input[type=range]{padding:0;border:0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:7px 8px 7px 0;border-top:1px solid var(--line);vertical-align:top}th{color:var(--dim);font-weight:500;border:0}
+.alert{border-left:4px solid var(--l3);padding:4px 10px;margin:8px 0}
+summary{cursor:pointer;min-height:32px;margin-top:10px}#limits input{padding:5px;min-height:36px;width:66px;font-size:16px}
+[hidden]{display:none!important}
+@media(min-width:900px){main{grid-template-columns:370px 1fr;align-items:start}#form{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+</style></head><body><main>
+<section id="form"><h1>RouteWx</h1><form id="f"><div class="row" id="mode" style="margin:0 0 10px"><button type="button" data-m="now">Leave now</button><button type="button" data-m="best">Find the best time</button></div>
+<div id="places"></div><button type="button" id="add">Add a stop</button>
+<div id="timing"><div class="row"><label>Earliest departure<input type="datetime-local" id="start" required></label>
+<label>Search window<select id="window"><option value="0">This time only</option><option value="12">12 hours</option><option value="24" selected>24 hours</option><option value="48">2 days</option><option value="96">4 days</option><option value="168">7 days</option></select></label></div>
+<div class="row"><label>Arrive by (optional)<input type="datetime-local" id="by"></label>
+<label>Extra drive time (%)<input type="number" id="delay" min="0" max="200" value="10"></label></div></div>
+<div class="row"><button class="go" id="plan" style="grid-column:span 2">Find the best departure</button></div>
+<p class="err" id="err" role="alert"></p></form>
+<details id="keybox"><summary>TomTom key: <span id="keystate"></span></summary>
+<p class="note">Adds street addresses and live traffic. It is stored only on this device and sent only to TomTom. Get a free key at <a href="https://developer.tomtom.com/" target="_blank" rel="noopener">developer.tomtom.com</a>.</p>
+<label>Key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<div class="row"><button type="button" id="savekey">Save</button><button type="button" id="dropkey">Remove</button></div></details>
+<details><summary>Hazard limits and weights</summary>
+<p class="note">Starting values, not a safety standard. Weight 0 ignores a hazard.</p>
+<div class="scroll"><table id="limits"></table></div>
+<div class="row"><button type="button" id="apply">Apply</button><button type="button" id="reset">Reset</button></div></details>
+</section>
+<div style="display:grid;gap:12px;min-width:0"><div id="map"></div>
+<div id="out" hidden style="display:grid;gap:12px;min-width:0">
+<section><h2 id="headline"></h2><div class="chips" id="best"></div>
+<div id="routes" class="chips"></div>
+<label for="slide" id="slidelabel"></label><div id="chart"></div>
+<input type="range" id="slide" min="0"><div id="legend" class="chips" style="margin:8px 0 0"></div><p class="err" id="gap"></p><p class="note" id="notes"></p></section>
+<section><h2 id="dtitle"></h2><p class="note" id="why"></p><p style="margin:8px 0"><a id="waze" target="_blank" rel="noopener">Navigate in Waze</a> <span class="note">Waze picks its own route and skips your stops.</span></p><div id="alerts"></div><div id="jams"></div>
+<div class="scroll"><table id="rows"></table></div></section></div>
+<p class="note">Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Alerts: National Weather Service. Routes: <a href="https://project-osrm.org/">OSRM</a> / FOSSGIS, or TomTom. Search: TomTom, or Open-Meteo with <a href="https://www.geonames.org/">GeoNames</a> data. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Ice is estimated from air temperature and moisture, not measured. Live traffic is used only in Leave now mode, with a TomTom key. Set your route before you drive.</p></div>
+</main><script>
+const $=id=>document.getElementById(id), LV=['OK','Caution','Bad','Severe'], MARK=['✓','!','!!','✕'];
+const NAMES={rain:'Rain (in/h)',snow:'Snow (in/h)',ice:'Ice (°F when wet)',gust:'Gusts (mph)',visibility:'Visibility (mi)',thunder:'Thunderstorms',alert:'NWS alerts',night:'Darkness'};
+const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Light showers',81:'Showers',82:'Violent showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Storm, hail',99:'Storm, heavy hail'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const color=l=>css('--l'+(l==null?'n':l));
+const tag=l=>`<span class="tag"><i style="background:${color(l)}"></i>${l==null?'No data':MARK[l]+' '+LV[l]}</span>`;
+const fmt=(t,o)=>new Date(t*1e3).toLocaleString([],o);
+const when=t=>fmt(t,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}), clock=t=>fmt(t,{hour:'numeric',minute:'2-digit'});
+const dur=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'};
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let mode=store.get('routewx.mode')=='best'?'best':'now';
+const goLabel=()=>mode=='now'?'Check conditions now':'Find the best departure';
+function setMode(m){mode=m;store.set('routewx.mode',m);$('timing').hidden=m=='now';$('start').required=m!='now';$('plan').textContent=goLabel();for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m==m)}
+for(const b of $('mode').children)b.onclick=()=>setMode(b.dataset.m);setMode(mode);
+const KIND={JAM:'Slow traffic',ROAD_WORK:'Road work',ROAD_CLOSURE:'Road closure',OTHER:'Traffic incident'};
+let defaults,config,plan,sel={route:0,i:0},ticket=0,map,layer;
+if(window.L){map=L.map('map').setView([39,-95],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);layer=L.layerGroup().addTo(map)}
+else $('map').textContent='The map library could not load. Forecasts still work.';
+
+function addPlace(kind,value=''){const d=document.createElement('div');d.className='place';d.dataset.kind=kind;
+ const label={start:'Start',end:'Destination',stop:'Stop'}[kind];
+ d.innerHTML=(kind=='stop'?'<div class="stop">':'')+`<label>${label}<input class="q" required placeholder="Address, city or lat, lon"></label>`+(kind=='stop'?'<label>Minutes<input class="dwell" type="number" min="0" max="1440" value="15"></label><button type="button" aria-label="Remove stop">✕</button></div>':'')+(kind=='start'?'<button type="button" class="here">Use current location</button>':'')+'<select hidden aria-label="Matching places for '+label+'"></select>';
+ const q=d.querySelector('.q'),s=d.querySelector('select');q.value=value;
+ q.oninput=()=>{d.hits=null;s.hidden=true};const x=d.querySelector('.stop button');if(x)x.onclick=()=>d.remove();const h=d.querySelector('.here');if(h)h.onclick=()=>{q.value=HERE;q.oninput()};
+ $('places').insertBefore(d,kind=='stop'?$('places').lastElementChild:null)}
+const HERE='Current location';
+const locate=()=>new Promise((ok,no)=>{if(!navigator.geolocation)return no(Error('This browser has no location service.'));
+ navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),e=>no(Error(e.code==1?'Location is turned off for RouteWx. Allow it in Settings, or type a starting point.':'Your location could not be found. Type a starting point.')),{timeout:15000,maximumAge:60000})});
+async function resolve(d){const text=d.querySelector('.q').value.trim(),s=d.querySelector('select');
+ const m=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+ if(text==HERE)return{...await locate(),dwell:0};
+ if(m)d.hits=[{name:text,lat:+m[1],lon:+m[2]}];
+ if(!d.hits){const h=await geocode(text);if(!h.length)throw Error(`No match for “${text}”. Try adding a state or ZIP code.`);
+  d.hits=h;s.innerHTML=h.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');s.hidden=false}
+ const p=d.hits[m?0:+s.value||0],w=d.querySelector('.dwell');return{lat:p.lat,lon:p.lon,dwell:w?+w.value:0}}
+const local=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16), epoch=v=>new Date(v).getTime()/1e3;
+
+function drawLimits(){$('limits').innerHTML='<tr><th>Hazard</th><th>Caution</th><th>Bad</th><th>Severe</th><th>Weight</th></tr>'+Object.keys(NAMES).map(k=>{const c=config[k];
+ const box=(p,v,t)=>`<input type="number" step="any" min="0" data-k="${k}" data-p="${p}" value="${v}" aria-label="${NAMES[k]} ${t}">`;
+ return`<tr><td>${NAMES[k]}</td>${c.limits?c.limits.map((v,i)=>`<td>${box(i,v,LV[i+1])}</td>`).join(''):'<td colspan="3"></td>'}<td>${box('w',c.weight,'weight')}</td></tr>`}).join('')
+ +'<tr><td>Points per minute</td>'+[1,2,3].map(i=>`<td><input type="number" step="any" min="0" data-k="level_points" data-p="${i}" value="${config.level_points[i]}" aria-label="Points per minute, ${LV[i]}"></td>`).join('')+'<td></td></tr>'
+ +[['drive_minute_points','Points per extra drive minute'],['wait_hour_points','Points per hour of waiting']].map(([k,t])=>`<tr><td colspan="4">${t}</td><td><input type="number" step="any" min="0" data-k="${k}" value="${config[k]}" aria-label="${t}"></td></tr>`).join('')}
+function readLimits(){const c=structuredClone(config);for(const e of $('limits').querySelectorAll('input')){const{k,p}=e.dataset,v=e.valueAsNumber;if(!Number.isFinite(v))throw Error('Every limit and weight needs a number.');
+ if(p==null)c[k]=v;else if(p=='w')c[k].weight=v;else if(k=='level_points')c[k][p]=v;else c[k].limits[p]=v}return c}
+
+async function run(work,label){const b=$('plan'),old=goLabel;$('err').textContent='';b.disabled=true;b.textContent=label;try{await work()}catch(e){$('err').textContent=e.message;$('err').scrollIntoView({block:'nearest'})}finally{b.disabled=false;b.textContent=old()}}
+$('f').onsubmit=e=>{e.preventDefault();run(async()=>{const points=[];for(const d of $('places').children)points.push(await resolve(d));
+ const live=mode=='now',now=Date.now()/1e3;let start=live?now:epoch($('start').value);if(!live&&start<now){start=now;$('start').value=local(new Date())}
+ const goal=points.at(-1);plan=await planTrip({points,start,live,window_hours:+$('window').value,step_minutes:30,arrive_by:!live&&$('by').value?epoch($('by').value):null,delay_percent:+$('delay').value||0,config});
+ $('waze').href=`https://waze.com/ul?ll=${goal.lat},${goal.lon}&navigate=yes`;
+ store.set('routewx.places',[...$('places').children].filter(d=>d.dataset.kind!='stop').map(d=>d.querySelector('.q').value));
+ pickBest();$('out').hidden=false;await show(true)},'Checking the route and forecast…')};
+function pickBest(){const b=plan.best[0];sel=b?{route:b.route,i:plan.routes[b.route].options.findIndex(o=>o.departure==b.departure)}:{route:0,i:0}}
+async function rescore(c){await run(async()=>{const next=(mergeConfig(c),plan&&scorePlan(c));config=c;store.set('routewx.config',c);if(next){plan=next;pickBest();await show()}},'Rescoring…')}
+$('apply').onclick=()=>{try{rescore(readLimits())}catch(e){$('err').textContent=e.message}};
+$('reset').onclick=async()=>{await rescore(structuredClone(defaults));drawLimits()};
+$('add').onclick=()=>{if($('places').children.length<10)addPlace('stop')};
+$('slide').oninput=e=>{sel.i=+e.target.value;show().catch(x=>$('err').textContent=x.message)};
+const choose=(route,i)=>{sel={route,i};show().catch(x=>$('err').textContent=x.message)};
+
+function drawChart(options){const n=options.length,W=Math.max(320,$('chart').clientWidth||600),H=150,base=126,top=18,max=Math.max(1,...options.filter(o=>!o.missing).map(o=>o.score)),bw=W/n;
+ const bars=options.map((o,i)=>{const h=o.missing?6:Math.max(3,(base-top)*o.score/max),x=i*bw,g=bw>5?2:.5,l=o.missing?null:o.worst;
+  return`<rect x="${x+g/2}" y="${base-h}" width="${Math.max(1,bw-g)}" height="${h}" rx="${Math.min(3,bw/4)}" fill="${color(l)}" opacity="${o.late||o.missing?.35:o.arrival-plan.now>7*86400?.6:1}"/>`
+  +(i==sel.i?`<path d="M${x+bw/2} ${base+2}l5 7h-10z" fill="${css('--ink')}"/>`:'')+`<rect class="hit" data-i="${i}" x="${x}" y="0" width="${bw}" height="${base}" fill="transparent"><title>${when(o.departure)}: ${o.missing?'incomplete forecast':'score '+o.score+', worst '+LV[o.worst]}${o.late?', arrives too late':''}</title></rect>`}).join('');
+ const ticks=n<2?[0]:[0,Math.floor((n-1)/2),n-1];
+ $('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hazard score by departure time. Lower is better."><text x="0" y="11">Hazard score, lower is better (top = ${Math.round(max)})</text><line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="${css('--dim')}"/>${bars}${ticks.map((i,k)=>`<text x="${k==0?0:k==2?W:(i+.5)*bw}" y="148" text-anchor="${['start','middle','end'][k]}">${fmt(options[i].departure,{weekday:'short',hour:'numeric',minute:'2-digit'})}</text>`).join('')}</svg>`;
+ $('chart').querySelectorAll('.hit').forEach(r=>r.onclick=()=>choose(sel.route,+r.dataset.i))}
+
+async function show(fit){const mine=++ticket,L1=plan.live,r=plan.routes[sel.route],o=r.options[sel.i];
+ const b=plan.best[0],all=plan.routes.flatMap(x=>x.options).filter(x=>!x.missing&&!x.late),flat=all.length>1&&all.every(x=>x.score==all[0].score);
+ $('headline').textContent=L1?`Leaving now: arrive ${clock(o.arrival)}, ${o.missing?'incomplete forecast':'worst conditions '+LV[o.worst]}`:!b?(all.length?'':'No departure in this window has a complete forecast'+($('by').value?' and arrives on time':'')):flat?'Every departure in this window scores the same':'Best departure: '+when(b.departure);
+ $('best').hidden=$('chart').hidden=$('slidelabel').hidden=L1;$('best').innerHTML=plan.best.map((x,k)=>`<button data-k="${k}" aria-pressed="${x.route==sel.route&&x.departure==o.departure}"><b>${['Best','2nd','3rd'][k]}</b> ${when(x.departure)}<br>${tag(x.worst)} · score ${x.score}${plan.routes.length>1?' · route '+(x.route+1):''}</button>`).join('');
+ $('best').querySelectorAll('button').forEach(e=>e.onclick=()=>{const x=plan.best[e.dataset.k];choose(x.route,plan.routes[x.route].options.findIndex(y=>y.departure==x.departure))});
+ $('routes').innerHTML=plan.routes.length<2?'':plan.routes.map((x,k)=>`<button data-k="${k}" aria-pressed="${k==sel.route}">Route ${k+1}: ${esc(x.name)}<br>${Math.round(x.miles)} mi · ${dur(x.drive_seconds)}${x.traffic?`<br>${x.traffic.delay>=60?dur(x.traffic.delay)+' traffic delay':'No traffic delay'}`:''}${L1?'<br>'+tag(x.options[0].missing?null:x.options[0].worst):''}</button>`).join('');
+ $('routes').querySelectorAll('button').forEach(e=>e.onclick=()=>choose(+e.dataset.k,sel.i));
+ $('slide').max=r.options.length-1;$('slide').value=sel.i;$('slide').hidden=r.options.length<2;$('slidelabel').textContent='Leave '+when(o.departure);
+ $('legend').innerHTML=[0,1,2,3,null].map(tag).join('');drawChart(r.options);
+ const a=plan.alert_status,notes=['Times are in your device’s time zone.'+(L1?'':' Color shows the worst segment.')];
+ if(L1)notes.push(plan.traffic_status=='live'?`Drive time uses TomTom traffic as of ${clock(plan.now)}. Check again for an update.`:`Live traffic is NOT included: ${plan.traffic_status} Drive time includes your ${+$('delay').value||0}% allowance instead.`);
+ $('gap').textContent=a.failed?`Alerts could not be checked at ${a.failed} of ${a.ok+a.failed+a.uncovered} points, so scores may be too low. Check weather.gov.`:'';
+ if(a.uncovered)notes.push(`${a.uncovered} points are outside National Weather Service coverage.`);
+ notes.push('Alerts only include those already issued.');if(r.options.some(x=>x.arrival-plan.now>7*86400))notes.push('Faded bars are more than 7 days out; treat them as low confidence.');$('notes').textContent=notes.join(' ');
+ const d=tripDetail({route:sel.route,departure:o.departure,config});if(mine!=ticket)return;
+ $('dtitle').textContent=`${clock(d.departure)} to ${when(d.arrival)}`;
+ const why=Object.entries(d.by_hazard).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`${NAMES[k].replace(/ \(.*/,'')} ${Math.round(v)}`);
+ $('why').textContent=`${Math.round(r.miles)} mi, ${dur(r.drive_seconds)} driving${r.total_seconds-r.drive_seconds>60?', '+dur(r.total_seconds)+' with stops':''}${r.traffic?', including '+(r.traffic.delay>=60?dur(r.traffic.delay)+' of traffic delay':'no traffic delay'):''}. `+(why.length?'Score from: '+why.join(', ')+'.':d.missing?'':'No hazards above your limits.')+(d.missing?` Forecast missing for ${d.missing} segments.`:'');
+ $('alerts').innerHTML=d.alerts.map(x=>`<div class="alert"><b>${esc(x.event)}</b> (${esc(x.severity)})<br>${esc(x.headline)}${x.instruction?`<details><summary>What to do</summary>${esc(x.instruction)}</details>`:''}</div>`).join('');
+ const jams=r.traffic?r.traffic.slowdowns:[];$('jams').innerHTML=jams.map(j=>`<div class="alert" style="border-color:var(--l1)"><b>${KIND[j.kind]||KIND.OTHER}</b> at mile ${Math.round(j.mile)}${j.delay>=60?', '+dur(j.delay)+' delay':''}</div>`).join('');
+ const names=Object.fromEntries(d.alerts.map(x=>[x.id,x.event]));
+ $('rows').innerHTML='<tr><th>Time</th><th>Mile</th><th>Conditions</th><th>Temp</th><th>Gust</th><th>Vis.</th></tr>'+d.rows.map(x=>{const w=x.weather,h=x.levels?Object.entries(x.levels).filter(([k,v])=>v&&config[k].weight).map(([k])=>k=='alert'?x.alerts.map(i=>names[i]).join(', '):NAMES[k].replace(/ \(.*/,'')).join(', '):'';
+  return`<tr><td>${clock(x.time)}</td><td>${Math.round(x.mile)}<br><span class="note">${esc(x.road.split(';')[0])}</span></td><td>${tag(x.level)}${w?`<br>${WMO[w.code]||'Code '+w.code}${w.chance!=null?', '+w.chance+'% precip.':''}${h?`<br><span class="note">${esc(h)}</span>`:''}`:''}</td>`+(w?`<td>${Math.round(w.temp)}°F</td><td>${Math.round(w.gust)} mph</td><td>${w.visibility==null?'n/a':w.visibility>=10?'10+ mi':w.visibility.toFixed(1)+' mi'}</td>`:'<td></td><td></td><td></td>')+'</tr>'}).join('');
+ if(map){layer.clearLayers();const all=[];for(const x of d.rows){all.push(...x.line);L.polyline(x.line,{color:'#222',weight:9,opacity:.65,interactive:false}).addTo(layer)}
+  for(const x of d.rows)L.polyline(x.line,{color:color(x.level),weight:6,dashArray:x.level==null?'4 8':null}).bindPopup(`<b>${clock(x.time)}</b> ${x.level==null?'No data':LV[x.level]}<br>${x.weather?`${WMO[x.weather.code]||''}, ${Math.round(x.weather.temp)}°F, gusts ${Math.round(x.weather.gust)} mph`:''}`).addTo(layer);
+  for(const j of jams)L.circleMarker([j.lat,j.lon],{radius:8,color:'#111',weight:2,fillColor:color(1),fillOpacity:1}).bindTooltip(`${KIND[j.kind]||KIND.OTHER}${j.delay>=60?', '+dur(j.delay):''}`).addTo(layer);
+  for(const[p,t]of[[all[0],'Start'],[all.at(-1),'Destination']])L.circleMarker(p,{radius:7,color:'#111',fillColor:'#fff',fillOpacity:1,weight:3}).bindTooltip(t).addTo(layer);
+  if(fit)map.fitBounds(all,{padding:[24,24]})}}
+(async()=>{const saved=store.get('routewx.places')||[];addPlace('start',saved[0]||'');addPlace('end',saved[1]||'');const d=new Date();d.setMinutes(d.getMinutes()<30?30:60,0,0);$('start').value=local(d);
+ try{defaults=DEFAULT_CONFIG;config={...structuredClone(defaults),...store.get('routewx.config')};drawLimits()}catch(e){$('err').textContent=e.message}})();
+function showKey(){const k=tomtomKey();$('keystate').textContent=k?'saved on this device':'not set';$('key').value='';$('key').placeholder=k?'Enter a new key to replace it':'';$('dropkey').disabled=!k}
+$('savekey').onclick=()=>{const k=$('key').value.trim();if(!k)return;try{localStorage.setItem(KEY_NAME,k)}catch{$('err').textContent='This browser would not store the key.'}showKey();$('keybox').open=false};
+$('dropkey').onclick=()=>{try{localStorage.removeItem(KEY_NAME)}catch{}showKey()};showKey();
+</script></body></html>

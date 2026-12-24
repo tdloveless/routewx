@@ -1,0 +1,5 @@
+{
+  "name": "RouteWx", "short_name": "RouteWx", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#111111", "theme_color": "#1c5fb0",
+  "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]
+}
