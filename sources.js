@@ -247,11 +247,10 @@ async function findRoutes(points, live) {
   catch (error) { return {raw: await getRoutes(points), traffic: error.message}; }
 }
 
-async function prepareRoutes(points, departures, slowdown, live) {
-  const {raw, traffic} = await findRoutes(points, live);
-  if (traffic === 'live') slowdown = 1;   // measured traffic replaces the user's allowance
+// Cut raw routes into timed segments, before any weather is attached.
+function measureRoutes(raw, points, slowdown) {
   const dwell = points.slice(1, -1).map(p => p.dwell);
-  const routes = raw.map(route => {
+  return raw.map(route => {
     const driving = route.duration * slowdown;
     const interval = Math.max(15, driving / 60 / (MAX_SEGMENTS - route.legs.length));
     const {segments, total, miles} = buildSegments(route, dwell, slowdown, interval);
@@ -259,15 +258,27 @@ async function prepareRoutes(points, departures, slowdown, live) {
     return {name: route.legs.map(l => l.summary).filter(Boolean).join('; ') || 'Route', segments,
       drive_seconds: driving, total_seconds: total, miles, traffic: route.traffic || null};
   });
-  const spots = routes.flatMap(r => r.segments);
-  const last = departures.at(-1) + Math.max(...routes.map(r => r.total_seconds));
-  const [forecasts, alerts] = await Promise.all([getForecasts(spots, last), getAlerts(spots)]);
-  const alertStatus = {ok: 0, uncovered: 0, failed: 0};
-  spots.forEach((seg, i) => {
-    seg.forecast = parseForecast(forecasts[i]);
-    seg.alerts = alerts[i].alerts;
-    alertStatus[alerts[i].status]++;
+}
+
+// Fetch the forecast and alerts at every segment. Nothing changes if the forecast fails.
+async function attachWeather(segments, lastNeeded) {
+  const [raw, alerts] = await Promise.all([getForecasts(segments, lastNeeded), getAlerts(segments)]);
+  const forecasts = raw.map(parseForecast), status = {ok: 0, uncovered: 0, failed: 0};
+  segments.forEach((seg, i) => {
+    seg.forecast = forecasts[i];
+    // A failed check must not erase an alert that is already known.
+    if (alerts[i].status !== 'failed' || !seg.alerts) seg.alerts = alerts[i].alerts;
+    status[alerts[i].status]++;
   });
+  return status;
+}
+
+async function prepareRoutes(points, departures, slowdown, live) {
+  const {raw, traffic} = await findRoutes(points, live);
+  // Measured traffic replaces the user's allowance.
+  const routes = measureRoutes(raw, points, traffic === 'live' ? 1 : slowdown);
+  const last = departures.at(-1) + Math.max(...routes.map(r => r.total_seconds));
+  const alertStatus = await attachWeather(routes.flatMap(r => r.segments), last);
   return {routes, alertStatus, traffic};
 }
 

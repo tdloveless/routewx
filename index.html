@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>RouteWx</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>RouteWx</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/; style-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/leaflet@1.9.4/; img-src 'self' data: https://tile.openstreetmap.org; manifest-src 'self'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com https://router.project-osrm.org https://api.weather.gov https://api.tomtom.com; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="RouteWx">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<script src="planner.js"></script><script src="sources.js"></script>
+<script src="planner.js?v=2"></script><script src="sources.js?v=2"></script><script src="drive.js?v=2"></script>
 <style>
 :root{color-scheme:light dark;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#666;--line:#dcdcdc;--act:#1c5fb0;
 --l0:#0aac23;--l1:#fbb315;--l2:#f18a59;--l3:#dc3c3d;--ln:#8a8a8a}
@@ -33,6 +33,13 @@ td,th{text-align:left;padding:7px 8px 7px 0;border-top:1px solid var(--line);ver
 .alert{border-left:4px solid var(--l3);padding:4px 10px;margin:8px 0}
 summary{cursor:pointer;min-height:32px;margin-top:10px}#limits input{padding:5px;min-height:36px;width:66px;font-size:16px}
 [hidden]{display:none!important}
+#drive{display:none}.driving #form,.driving #out,.driving #foot{display:none!important}
+.driving main{display:block;padding:0}.driving #right{gap:0!important}
+.driving #drive{display:block;padding:max(10px,env(safe-area-inset-top)) 12px 10px;border:0;border-radius:0}
+.driving #map{height:calc(100dvh - var(--panel,330px));min-height:180px;border-radius:0;border:0}
+#drive p{margin:0 0 8px;padding-left:10px;border-left:7px solid transparent;font-size:22px;line-height:1.25;font-weight:600}#drive p:empty{display:none}
+#drive #dnext{font-size:25px}#drive #deta{font-size:20px}#drive #dstatus{font-size:18px;color:var(--act)}#drive #dage{font-size:14px;font-weight:400;color:var(--dim)}
+#dbuttons{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}#dbuttons button{min-height:56px;font-size:18px;font-weight:600}
 @media(min-width:900px){main{grid-template-columns:370px 1fr;align-items:start}#form{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
 </style></head><body><main>
 <section id="form"><h1>RouteWx</h1><form id="f"><div class="row" id="mode" style="margin:0 0 10px"><button type="button" data-m="now">Leave now</button><button type="button" data-m="best">Find the best time</button></div>
@@ -42,7 +49,7 @@ summary{cursor:pointer;min-height:32px;margin-top:10px}#limits input{padding:5px
 <div class="row"><label>Arrive by (optional)<input type="datetime-local" id="by"></label>
 <label>Extra drive time (%)<input type="number" id="delay" min="0" max="200" value="10"></label></div></div>
 <div class="row"><button class="go" id="plan" style="grid-column:span 2">Find the best departure</button></div>
-<p class="err" id="err" role="alert"></p></form>
+<p class="err" id="err" role="alert"></p></form><div id="resume" class="row" hidden><button type="button" class="go" id="resumego" style="grid-column:span 2"></button></div>
 <details id="keybox"><summary>TomTom key: <span id="keystate"></span></summary>
 <p class="note">Adds street addresses and live traffic. It is stored only on this device and sent only to TomTom. Get a free key at <a href="https://developer.tomtom.com/" target="_blank" rel="noopener">developer.tomtom.com</a>.</p>
 <label>Key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -52,15 +59,17 @@ summary{cursor:pointer;min-height:32px;margin-top:10px}#limits input{padding:5px
 <div class="scroll"><table id="limits"></table></div>
 <div class="row"><button type="button" id="apply">Apply</button><button type="button" id="reset">Reset</button></div></details>
 </section>
-<div style="display:grid;gap:12px;min-width:0"><div id="map"></div>
+<div id="right" style="display:grid;gap:12px;min-width:0"><section id="drive" aria-live="off"><p id="dnow"></p><p id="dnext"></p><p id="dworse"></p><p id="deta"></p><p id="dstatus"></p><p id="dage"></p>
+<div id="dbuttons"><button type="button" id="drecenter" hidden>Recenter</button><button type="button" id="dend">End drive</button></div></section><div id="map"></div>
 <div id="out" hidden style="display:grid;gap:12px;min-width:0">
 <section><h2 id="headline"></h2><div class="chips" id="best"></div>
 <div id="routes" class="chips"></div>
 <label for="slide" id="slidelabel"></label><div id="chart"></div>
 <input type="range" id="slide" min="0"><div id="legend" class="chips" style="margin:8px 0 0"></div><p class="err" id="gap"></p><p class="note" id="notes"></p></section>
-<section><h2 id="dtitle"></h2><p class="note" id="why"></p><p style="margin:8px 0"><a id="waze" target="_blank" rel="noopener">Navigate in Waze</a> <span class="note">Waze picks its own route and skips your stops.</span></p><div id="alerts"></div><div id="jams"></div>
+<section><h2 id="dtitle"></h2><p class="note" id="why"></p><button type="button" class="go" id="godrive">Start Drive mode</button><p class="note">Set it up and mount the phone before you drive. RouteWx shows hazards, not turn-by-turn directions, and pauses if you lock the phone or open another app.</p>
+<p style="margin:8px 0"><a id="waze" target="_blank" rel="noopener">Navigate in Waze</a> <span class="note">Waze picks its own route and skips your stops.</span></p><div id="alerts"></div><div id="jams"></div>
 <div class="scroll"><table id="rows"></table></div></section></div>
-<p class="note">Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Alerts: National Weather Service. Routes: <a href="https://project-osrm.org/">OSRM</a> / FOSSGIS, or TomTom. Search: TomTom, or Open-Meteo with <a href="https://www.geonames.org/">GeoNames</a> data. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Ice is estimated from air temperature and moisture, not measured. Live traffic is used only in Leave now mode, with a TomTom key. Set your route before you drive.</p></div>
+<p class="note" id="foot">Forecast: <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Alerts: National Weather Service. Routes: <a href="https://project-osrm.org/">OSRM</a> / FOSSGIS, or TomTom. Search: TomTom, or Open-Meteo with <a href="https://www.geonames.org/">GeoNames</a> data. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Ice is estimated from air temperature and moisture, not measured. Live traffic is used only in Leave now mode, with a TomTom key. Set your route before you drive.</p></div>
 </main><script>
 const $=id=>document.getElementById(id), LV=['OK','Caution','Bad','Severe'], MARK=['✓','!','!!','✕'];
 const NAMES={rain:'Rain (in/h)',snow:'Snow (in/h)',ice:'Ice (°F when wet)',gust:'Gusts (mph)',visibility:'Visibility (mi)',thunder:'Thunderstorms',alert:'NWS alerts',night:'Darkness'};
@@ -78,7 +87,7 @@ const goLabel=()=>mode=='now'?'Check conditions now':'Find the best departure';
 function setMode(m){mode=m;store.set('routewx.mode',m);$('timing').hidden=m=='now';$('start').required=m!='now';$('plan').textContent=goLabel();for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.m==m)}
 for(const b of $('mode').children)b.onclick=()=>setMode(b.dataset.m);setMode(mode);
 const KIND={JAM:'Slow traffic',ROAD_WORK:'Road work',ROAD_CLOSURE:'Road closure',OTHER:'Traffic incident'};
-let defaults,config,plan,sel={route:0,i:0},ticket=0,map,layer;
+let defaults,config,plan,sel={route:0,i:0},ticket=0,map,layer,planned=null;
 if(window.L){map=L.map('map').setView([39,-95],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);layer=L.layerGroup().addTo(map)}
 else $('map').textContent='The map library could not load. Forecasts still work.';
 
@@ -112,6 +121,7 @@ async function run(work,label){const b=$('plan'),old=goLabel;$('err').textConten
 $('f').onsubmit=e=>{e.preventDefault();run(async()=>{const points=[];for(const d of $('places').children)points.push(await resolve(d));
  const live=mode=='now',now=Date.now()/1e3;let start=live?now:epoch($('start').value);if(!live&&start<now){start=now;$('start').value=local(new Date())}
  const goal=points.at(-1);plan=await planTrip({points,start,live,window_hours:+$('window').value,step_minutes:30,arrive_by:!live&&$('by').value?epoch($('by').value):null,delay_percent:+$('delay').value||0,config});
+ planned={points:points.slice(1),name:[...$('places').children].at(-1).querySelector('.q').value.trim(),delay:+$('delay').value||0};
  $('waze').href=`https://waze.com/ul?ll=${goal.lat},${goal.lon}&navigate=yes`;
  store.set('routewx.places',[...$('places').children].filter(d=>d.dataset.kind!='stop').map(d=>d.querySelector('.q').value));
  pickBest();$('out').hidden=false;await show(true)},'Checking the route and forecast…')};
@@ -163,5 +173,9 @@ async function show(fit){const mine=++ticket,L1=plan.live,r=plan.routes[sel.rout
  try{defaults=DEFAULT_CONFIG;config={...structuredClone(defaults),...store.get('routewx.config')};drawLimits()}catch(e){$('err').textContent=e.message}})();
 function showKey(){const k=tomtomKey();$('keystate').textContent=k?'saved on this device':'not set';$('key').value='';$('key').placeholder=k?'Enter a new key to replace it':'';$('dropkey').disabled=!k}
 $('savekey').onclick=()=>{const k=$('key').value.trim();if(!k)return;try{localStorage.setItem(KEY_NAME,k)}catch{$('err').textContent='This browser would not store the key.'}showKey();$('keybox').open=false};
+$('godrive').onclick=()=>startDrive(currentPlan.routes[sel.route],planned.points,planned.name,planned.delay,plan);
+$('dend').onclick=()=>{endDrive();offerResume()};$('drecenter').onclick=recenter;document.addEventListener('visibilitychange',onReturn);
+function offerResume(){const s=savedTrip();$('resume').hidden=!s;if(s){$('resumego').textContent=`Resume drive to ${s.name}`;$('resumego').onclick=()=>startDrive(null,s.points,s.name,s.delayPercent)}}offerResume();
+new ResizeObserver(()=>{document.body.style.setProperty('--panel',$('drive').offsetHeight+'px');if(trip&&map)map.invalidateSize()}).observe($('drive'));
 $('dropkey').onclick=()=>{try{localStorage.removeItem(KEY_NAME)}catch{}showKey()};showKey();
 </script></body></html>

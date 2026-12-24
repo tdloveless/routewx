@@ -1,5 +1,5 @@
 // Route timing, hazard scoring and departure optimization. Pure logic, no network.
-// This is a port of planner.py from the Mac version and must give the same results.
+// This is a port of planner.py from the Mac version and must give the same scores.
 'use strict';
 const [CLEAR, CAUTION, BAD, SEVERE] = [0, 1, 2, 3];
 const THUNDER_CODES = {95: BAD, 96: SEVERE, 99: SEVERE};
@@ -77,7 +77,7 @@ function atTime(vertices, when) {
 }
 
 // Keep the map fast: drop interior points but never the ends.
-function thin(points, limit = 60) {
+function thin(points, limit = 200) {
   if (points.length <= limit) return points;
   const stride = (points.length - 1) / (limit - 1);
   return Array.from({length: limit}, (_, i) => points[roundEven(i * stride)]);
@@ -98,7 +98,7 @@ function buildSegments(route, dwellMinutes = [], slowdown = 1, intervalMinutes =
       const line = thin([first.slice(2, 4), ...inside, last.slice(2, 4)]);
       segments.push({
         start: clock + start, end: clock + end, mid: clock + (start + end) / 2,
-        mile: odometer + middle[1], lon: middle[2], lat: middle[3], road: middle[4],
+        mile: odometer + middle[1], lon: middle[2], lat: middle[3], road: middle[4], leg: number,
         line: line.map(([lon, lat]) => [+lat.toFixed(5), +lon.toFixed(5)]),
       });
     }

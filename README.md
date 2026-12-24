@@ -27,6 +27,19 @@ pages on the same `<your-username>.github.io` address could read it.
 | Leave now | Live traffic | Your last extra-time allowance (starts at 10%), labeled as no traffic |
 | Find the best time | No traffic used | Same |
 
+## Drive mode
+
+Check a route, then tap **Start Drive mode**. It follows your position, shows the next hazard with its
+distance and time, and re-times the rest of the route from your actual progress. Weather, alerts and (with a
+TomTom key) traffic refresh about every 15 minutes. If you leave the route, it plans a new one.
+
+- It is not turn-by-turn navigation. Set it up and mount the phone before you drive.
+- Keep RouteWx on screen. It is expected to pause if the phone locks or another app opens, then catch up.
+- Keeping the screen on needs iOS 18.4 or later. Precise Location must be allowed.
+- If the page closes mid-drive, a Resume button appears for up to 12 hours.
+
+After changing a `.js` file, raise the `?v=` number in `index.html` so phones load the new copy.
+
 ## How scoring works
 
 The route is cut into segments of about 15 minutes. Each gets the forecast for the hour you reach it and is
